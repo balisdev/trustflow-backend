@@ -70,9 +70,15 @@ const EnvSchema = z
     // JWT_SECRET is required in production but may fall back to a clearly-marked
     // test-only default in non-production environments so local dev/test can boot
     // without a real secret. Production without a secret must fail fast.
-    JWT_SECRET: z.string().optional(),
+    JWT_SECRET: z
+      .string()
+      .trim()
+      .min(1, 'JWT_SECRET must not be an empty string')
+      .optional(),
     JWT_SECRET_PREVIOUS: z
       .string()
+      .trim()
+      .min(1, 'JWT_SECRET_PREVIOUS must not be an empty string')
       .optional()
       .describe('Previous JWT signing secret kept active during a rotation overlap window'),
     ADMIN_ADDRESSES: z
@@ -462,6 +468,16 @@ const EnvSchema = z
     GIG_EXPIRY_SWEEP_MAX_GIGS: optionalPositiveInt().describe(
       'Cap on gigs to expire per sweep; continuing on next tick if more remain. Prevents monopolising a tick. Default unlimited.',
     ),
+
+    // Logging Configuration
+    LOG_LEVEL: z
+      .enum(['error', 'warn', 'log', 'debug', 'verbose'])
+      .optional()
+      .describe(
+        'Minimum log level to output (error|warn|log|debug|verbose). ' +
+          'Invalid values are rejected at startup to prevent silent debug logging in production. ' +
+          'Defaults to environment-appropriate level.',
+      ),
   })
   .superRefine((data, ctx) => {
     const issue = (path: string, message: string) =>
@@ -614,6 +630,13 @@ export type EnvConfig = z.infer<typeof EnvSchema>;
 export const TEST_ONLY_JWT_SECRET =
   'test-only-jwt-secret-for-development-and-test-do-not-use-in-production';
 export const JWT_ALGORITHM = 'HS256' as const;
+/**
+ * Scopes every token this backend mints and verifies to this API surface (#1038). Checked
+ * both during JWT verification (`JwtStrategy`'s passport-jwt `audience` option) and again,
+ * independently of role-based authorization, by `AdminGuard` — so admin-route safety never
+ * rests solely on the role check never having a gap.
+ */
+export const JWT_AUDIENCE = 'trustflow-backend-api' as const;
 
 let validatedConfig: EnvConfig | null = null;
 
