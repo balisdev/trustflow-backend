@@ -50,7 +50,7 @@ export class HealthController {
   @ApiResponse({ status: 503, description: 'Service is unhealthy' })
   async getHealth(): Promise<import('./health.service').HealthStatus> {
     const result = await this.health.check();
-    if (result.status === 'down') {
+    if (result.status === 'down' || result.status === 'degraded') {
       throw new ServiceUnavailableException(result);
     }
     return result;

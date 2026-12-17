@@ -450,4 +450,53 @@ describe('ReputationService', () => {
       expect(breakdown).toMatchObject({ address: 'GNEW', score: 0, eventCount: 0, events: [] });
     });
   });
+
+  describe('decay numeric stability (#883)', () => {
+    it('does not let a corrupted lastUpdatedAt poison the score with NaN', async () => {
+      await store.save({
+        address: 'GCORRUPT',
+        score: 50,
+        eventCount: 1,
+        counterpartyCounts: {},
+        recentEvents: [],
+        lastUpdatedAt: 'not-a-real-timestamp',
+      });
+
+      const view = await service.getScore('GCORRUPT');
+
+      expect(Number.isFinite(view.score)).toBe(true);
+      expect(view.score).toBe(50);
+    });
+
+    it('decays a very old (multi-decade) record to a small, finite, non-negative value', async () => {
+      const veryOld = new Date(Date.now() - 100 * 365 * 24 * 60 * 60 * 1000).toISOString();
+      await store.save({
+        address: 'GANCIENT',
+        score: 50,
+        eventCount: 1,
+        counterpartyCounts: {},
+        recentEvents: [],
+        lastUpdatedAt: veryOld,
+      });
+
+      const view = await service.getScore('GANCIENT');
+
+      expect(Number.isFinite(view.score)).toBe(true);
+      expect(view.score).toBeGreaterThanOrEqual(0);
+      expect(view.score).toBeLessThan(0.01);
+    });
+  });
+
+  describe('read freshness (#884)', () => {
+    it('immediately reflects a just-recorded contribution with no independent cache to go stale', async () => {
+      await service.recordEscrowCompleted(makeEscrow());
+      const before = await service.getScore('GDEPOSITOR');
+
+      await service.recordEscrowCompleted(makeEscrow({ beneficiary: 'GBENEFICIARY2' }));
+      const after = await service.getScore('GDEPOSITOR');
+
+      expect(after.score).toBeGreaterThan(before.score);
+      expect(after.eventCount).toBe(before.eventCount + 1);
+    });
+  });
 });
