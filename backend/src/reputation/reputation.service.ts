@@ -7,6 +7,7 @@ import {
   REPUTATION_LEADERBOARD_DEFAULT_LIMIT,
   REPUTATION_MAX_AMOUNT_WEIGHT,
   REPUTATION_RECENT_EVENTS_LIMIT,
+  REPUTATION_SCORE_FLOOR,
   REPUTATION_WEIGHTS,
   ReputationBreakdownEntry,
   ReputationEventType,
@@ -220,7 +221,7 @@ export class ReputationService {
       const amountWeight = this.amountWeight(amountXLM);
       const contribution = baseWeight * amountWeight * dampeningFactor;
 
-      record.score += contribution;
+      record.score = Math.max(record.score + contribution, REPUTATION_SCORE_FLOOR);
       record.eventCount += 1;
       record.counterpartyCounts[counterparty] = priorInteractions + 1;
       record.recentEvents = [

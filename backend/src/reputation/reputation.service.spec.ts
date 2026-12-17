@@ -5,6 +5,7 @@ import {
   REPUTATION_DECAY_HALF_LIFE_MS,
   REPUTATION_MAX_AMOUNT_WEIGHT,
   REPUTATION_RECENT_EVENTS_LIMIT,
+  REPUTATION_SCORE_FLOOR,
   REPUTATION_WEIGHTS,
   ReputationEventType,
 } from './reputation.types';
@@ -448,6 +449,35 @@ describe('ReputationService', () => {
       const breakdown = await service.getScoreBreakdown('GNEW');
 
       expect(breakdown).toMatchObject({ address: 'GNEW', score: 0, eventCount: 0, events: [] });
+    });
+  });
+
+  describe('score floor (#885)', () => {
+    it('still lets a single dispute loss push a brand-new address negative (unchanged, tested design)', async () => {
+      await service.recordDisputeResolved(makeEscrow(), 'won', 'lost');
+      const score = (await service.getScore('GBENEFICIARY')).score;
+
+      expect(score).toBeLessThan(0);
+      expect(score).toBeGreaterThan(REPUTATION_SCORE_FLOOR);
+    });
+
+    it('never drives the materialized score below REPUTATION_SCORE_FLOOR, even across many distinct-counterparty losses', async () => {
+      // Each loss uses a brand-new counterparty, so Sybil dampening (which only kicks in on
+      // *repeated* pairs) never reduces these contributions — the pathological case the floor
+      // guards against. Default makeEscrow() amount contributes -30/loss, so 400 losses
+      // (-12,000 undamped) comfortably exceeds REPUTATION_SCORE_FLOOR (-10,000).
+      for (let i = 0; i < 400; i++) {
+        await service.recordDisputeResolved(
+          makeEscrow({ depositor: 'GLOSER', beneficiary: `GCOUNTERPARTY${i}` }),
+          'lost',
+          'won',
+        );
+      }
+
+      const view = await service.getScore('GLOSER');
+
+      expect(view.score).toBe(REPUTATION_SCORE_FLOOR);
+      expect(Number.isFinite(view.score)).toBe(true);
     });
   });
 
